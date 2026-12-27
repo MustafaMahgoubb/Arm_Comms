@@ -9,11 +9,11 @@ Every note explains **how the hardware and software work underneath** (registers
 | # | Section | Status |
 |---|---|---|
 | 01 | [Embedded Systems Fundamentals](01-Embedded-Systems-Fundamentals/README.md) | ✅ 4 notes |
-| 02 | ARM Cortex-M4 Architecture | ⏳ |
-| 03 | RCC & Clock System | ⏳ |
-| 04 | Driver Development & RCC Driver | ⏳ |
-| 05 | Cortex-M GPIO, Memory, Startup & Interrupts | ⏳ |
-| 06 | Communication Protocols & DMA | ⏳ |
+| 02 | [ARM Cortex-M4 Architecture](02-ARM-Cortex-M4-Architecture/README.md) | ✅ 6 notes |
+| 03 | [RCC & Clock System](03-RCC-and-Clock-System/README.md) | ✅ 3 notes |
+| 04 | [Driver Development & RCC Driver](04-Driver-Development-and-RCC-Driver/README.md) | ✅ 4 notes |
+| 05 | [Cortex-M GPIO, Memory, Startup & Interrupts](05-Cortex-M-GPIO-Memory-Startup-and-Interrupts/README.md) | ✅ 7 notes |
+| 06 | [Communication Protocols & DMA](06-Communication-Protocols-and-DMA/README.md) | ✅ 5 notes |
 | 07 | Automotive Networks, ADC & Exceptions | ⏳ |
 | 08 | FlexRay & Infineon TriCore (AURIX) | ⏳ |
 | 09 | OS, RTOS & FreeRTOS | ⏳ |
