@@ -14,12 +14,12 @@ Every note explains **how the hardware and software work underneath** (registers
 | 04 | [Driver Development & RCC Driver](04-Driver-Development-and-RCC-Driver/README.md) | ✅ 4 notes |
 | 05 | [Cortex-M GPIO, Memory, Startup & Interrupts](05-Cortex-M-GPIO-Memory-Startup-and-Interrupts/README.md) | ✅ 7 notes |
 | 06 | [Communication Protocols & DMA](06-Communication-Protocols-and-DMA/README.md) | ✅ 5 notes |
-| 07 | Automotive Networks, ADC & Exceptions | ⏳ |
-| 08 | FlexRay & Infineon TriCore (AURIX) | ⏳ |
-| 09 | OS, RTOS & FreeRTOS | ⏳ |
-| 10 | Zephyr OS | ⏳ |
-| 11 | Interview Questions | ⏳ |
-| 12 | Reference Appendices | ⏳ |
+| 07 | [Automotive Networks, ADC & Exceptions](07-Automotive-Networks-ADC-and-Exceptions/README.md) | ✅ 6 notes |
+| 08 | [FlexRay & Infineon TriCore (AURIX)](08-FlexRay-and-Infineon-TriCore/README.md) | ✅ 2 notes |
+| 09 | [OS, RTOS & FreeRTOS](09-OS-RTOS-and-FreeRTOS/README.md) | ✅ 7 notes |
+| 10 | [Zephyr OS](10-Zephyr-OS/README.md) | ✅ 4 notes |
+| 11 | [Interview Questions](11-Interview-Questions/README.md) | ✅ 4 notes (100 Q&As) |
+| 12 | [Reference Appendices](12-Reference-Appendices/README.md) | ✅ 3 notes |
 
 ## How each note is organized
 
