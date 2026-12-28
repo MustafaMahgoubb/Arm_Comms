@@ -88,6 +88,107 @@ Cortex-M4 supports **256 total vectors**: **16 system exceptions** (`0–15`) + 
   - **Sub-Priority**: **No preemption** — only decides which pending IRQ executes first if multiple IRQs in the same group are pending simultaneously.
 - **Portability issue**: Writing a raw byte like `0xF0` means "lowest priority" on a 4-bit STM32, but on another MCU implementing a different number of priority bits, `0xF0` can represent a different relative priority level.
 
+### Priority Grouping Deep Dive (`SCB->AIRCR` & `NVIC->IPR`)
+
+The **binary point** that splits each IRQ's 8-bit priority byte (`NVIC->IPR[irq]`) into **Group (Preemption)** and **Sub-priority** is controlled globally by the 3-bit `PRIGROUP` field inside **`SCB->AIRCR`** (`0xE000_ED0C`):
+
+```
+  SCB->AIRCR (0xE000_ED0C) — Application Interrupt and Reset Control Register
+  ┌─────────────────────────┬───────────────┬──────────┬─────────────────┐
+  │ 31                   16 │ 15         11 │ 10     8 │ 7             0 │
+  ├─────────────────────────┼───────────────┼──────────┼─────────────────┤
+  │     VECTKEY = 0x05FA    │   Reserved    │ PRIGROUP │  Endian / Reset │
+  └─────────────────────────┴───────────────┴──────────┴─────────────────┘
+        ▲ must be 0x05FA on every write           ▲ 3-bit split selector
+          or the hardware ignores the write!
+
+  How PRIGROUP splits STM32F401's 8-bit NVIC->IPR[irq] (top 4 bits implemented):
+  ┌──────────┬─────────────────────────────┬───────────────┬──────────────────┐
+  │ PRIGROUP │ NVIC->IPR[irq] bit layout   │ Group bits    │ Sub-priority bits│
+  ├──────────┼─────────────────────────────┼───────────────┼──────────────────┤
+  │ 0b011 (3)│ [ G3 G2 G1 G0 . 0  0  0  0 ]│ 4 (16 levels) │ 0 (none)         │
+  │ 0b100 (4)│ [ G2 G1 G0 . S0 0  0  0  0 ]│ 3 (8 levels)  │ 1 (2 levels)     │
+  │ 0b101 (5)│ [ G1 G0 . S1 S0 0  0  0  0 ]│ 2 (4 levels)  │ 2 (4 levels)     │
+  │ 0b110 (6)│ [ G0 . S2 S1 S0 0  0  0  0 ]│ 1 (2 levels)  │ 3 (8 levels)     │
+  │ 0b111 (7)│ [ . S3 S2 S1 S0 0  0  0  0 ]│ 0 (no nesting)│ 4 (16 levels)    │
+  └──────────┴─────────────────────────────┴───────────────┴──────────────────┘
+                 ▲ binary point (.) separates Group (left) from Sub (right)
+```
+
+> [!NOTE]
+> **FreeRTOS tip**: FreeRTOS on STM32 requires **`PRIGROUP = 0b011` (`3`)** (4 Group bits, 0 Sub-priority bits — `NVIC_PRIORITYGROUP_4` in HAL) so every priority level is purely preemptive and matches `BASEPRI` masking cleanly.
+
+#### Example 1 — `PRIGROUP = 0b101` (2 Group bits + 2 Sub-priority bits)
+
+1. **Configure `SCB->AIRCR`**:
+   - `VECTKEY` = `0x05FA` in bits `[31:16]`
+   - `PRIGROUP` = `0b101` (`5`) in bits `[10:8]` → `5 << 8 = 0x0500`
+   - Register value written: **`SCB->AIRCR = 0x05FA_0500`**
+
+2. **How `NVIC->IPR[irq]` bits are interpreted**:
+   ```
+     Bit:    7    6  │  5    4  │  3    2    1    0
+           ┌────┬────┼────┬────┼────┬────┬────┬────┐
+     IPR : │ G1 │ G0 │ S1 │ S0 │  0 │  0 │  0 │  0 │
+           └────┴────┴────┴────┴────┴────┴────┴────┘
+            ◄ Group ► ◄─ Sub ─► ◄── unimplemented ─►
+   ```
+
+3. **Concrete IRQ register values**:
+
+| Peripheral (IRQ #) | `NVIC->IPR[irq]` (Hex) | Binary (`[7:0]`) | Group (`[7:6]`) | Sub (`[5:4]`) |
+|---|---|---|---|---|
+| `EXTI0` (`IRQ6`) | `0x20` | `00 10 0000` | `0b00` (**0**) | `0b10` (**2**) |
+| `USART1` (`IRQ37`) | `0x40` | `01 00 0000` | `0b01` (**1**) | `0b00` (**0**) |
+| `TIM2` (`IRQ28`) | `0x50` | `01 01 0000` | `0b01` (**1**) | `0b01` (**1**) |
+
+4. **Runtime behavior**:
+   - `USART1` (`0x40`) arrives while `TIM2` (`0x50`) is active → **NO preemption** (both are **Group 1**); `USART1` waits until `TIM2` finishes.
+   - `USART1` (`0x40`) and `TIM2` (`0x50`) become pending at the **same time** → `USART1` runs first (same Group 1, lower Sub: `0 < 1`).
+   - `EXTI0` (`0x20`) arrives while `TIM2` (`0x50`) is active → **`EXTI0` immediately preempts `TIM2`** (Group `0 < 1`), even though `EXTI0`'s Sub (`2`) is worse than `TIM2`'s Sub (`1`).
+
+#### Example 2 — `PRIGROUP = 0b100` (3 Group bits + 1 Sub-priority bit)
+
+1. **Configure `SCB->AIRCR`**:
+   - `VECTKEY` = `0x05FA` in bits `[31:16]`
+   - `PRIGROUP` = `0b100` (`4`) in bits `[10:8]` → `4 << 8 = 0x0400`
+   - Register value written: **`SCB->AIRCR = 0x05FA_0400`**
+
+2. **How `NVIC->IPR[irq]` bits are interpreted**:
+   ```
+     Bit:    7    6    5  │  4  │  3    2    1    0
+           ┌────┬────┬────┼────┼────┬────┬────┬────┐
+     IPR : │ G2 │ G1 │ G0 │ S0 │  0 │  0 │  0 │  0 │
+           └────┴────┴────┴────┴────┴────┴────┴────┘
+            ◄── Group ───► ◄Sub► ◄─ unimplemented ─►
+   ```
+
+3. **Concrete IRQ register values**:
+
+| Peripheral (IRQ #) | `NVIC->IPR[irq]` (Hex) | Binary (`[7:0]`) | Group (`[7:5]`) | Sub (`[4]`) |
+|---|---|---|---|---|
+| `EXTI0` (`IRQ6`) | `0x40` | `010 0 0000` | `0b010` (**2**) | `0b0` (**0**) |
+| `TIM2` (`IRQ28`) | `0x50` | `010 1 0000` | `0b010` (**2**) | `0b1` (**1**) |
+| `USART1` (`IRQ37`) | `0x60` | `011 0 0000` | `0b011` (**3**) | `0b0` (**0**) |
+
+4. **Runtime behavior**:
+   - `EXTI0` (`0x40`) vs. `TIM2` (`0x50`): both are now **Group 2** → **NO preemption** between them; if pending simultaneously, `EXTI0` runs first (Sub `0 < 1`).
+   - `TIM2` (`0x50`) arrives while `USART1` (`0x60`) is active → **`TIM2` preempts `USART1`** (Group `2 < 3`), even though `USART1` has Sub `0` and `TIM2` has Sub `1` — **Group priority always decides preemption**.
+
+```c
+/* Example 1 in C: PRIGROUP = 5 (2 group bits, 2 sub bits) */
+SCB->AIRCR     = 0x05FA0500U;   /* VECTKEY = 0x05FA, PRIGROUP = 0b101 */
+NVIC->IPR[6]   = 0x20U;         /* EXTI0 : Group 0, Sub 2 */
+NVIC->IPR[37]  = 0x40U;         /* USART1: Group 1, Sub 0 */
+NVIC->IPR[28]  = 0x50U;         /* TIM2  : Group 1, Sub 1 */
+
+/* Example 2 in C: PRIGROUP = 4 (3 group bits, 1 sub bit) */
+SCB->AIRCR     = 0x05FA0400U;   /* VECTKEY = 0x05FA, PRIGROUP = 0b100 */
+NVIC->IPR[6]   = 0x40U;         /* EXTI0 : Group 2, Sub 0 */
+NVIC->IPR[28]  = 0x50U;         /* TIM2  : Group 2, Sub 1 */
+NVIC->IPR[37]  = 0x60U;         /* USART1: Group 3, Sub 0 */
+```
+
 ---
 
 ## Part 4: Interrupt Execution Sequence & NVIC Driver Design
